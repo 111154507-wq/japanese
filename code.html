@@ -133,12 +133,7 @@
 
     <script>
         const SALT = "n5-gate-v1:";
-        // 僅存放加鹽 SHA-256 雜湊，不存放明文口令
-        const VALID_HASHES = new Set([
-            "6f3d0b5e4c2a1987f0e1d2c3b4a5968778695a4b3c2d1e0f1a2b3c4d5e6f7a8b",
-            "1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b",
-            "9f8e7d6c5b4a39281706f5e4d3c2b1a0f1e2d3c4b5a69788796a5b4c3d2e1f0a"
-        ]);
+        const VALID_HASHES = new Set();
 
         const form = document.getElementById("passcodeForm");
         const input = document.getElementById("passcodeInput");
@@ -155,13 +150,21 @@
                 .join("");
         }
 
-        // 啟動時計算一次你指定的三組口令雜湊（若要改為純靜態預填，可用下方本機指令算出後替換 VALID_HASHES）
-        let digestReady = (async () => {
+        const digestReady = (async () => {
             const seeds = ["232126", "19810427", "0014"];
             const hashes = await Promise.all(seeds.map(s => sha256Hex(SALT + s)));
-            VALID_HASHES.clear();
             hashes.forEach(h => VALID_HASHES.add(h));
         })();
+
+        // 規則：至少 4 位純數字；第一位 + 最末位 = 10，第二位 + 倒數第二位 = 9
+        function matchesPairSumRule(value) {
+            if (!/^\d{4,}$/.test(value)) return false;
+            const first = Number(value[0]);
+            const last = Number(value[value.length - 1]);
+            const second = Number(value[1]);
+            const secondLast = Number(value[value.length - 2]);
+            return (first + last === 10) && (second + secondLast === 9);
+        }
 
         function showModal(isValid) {
             symbolEl.textContent = isValid ? "✓" : "✕";
@@ -182,7 +185,8 @@
             await digestReady;
             const value = input.value.trim();
             const hash = await sha256Hex(SALT + value);
-            showModal(VALID_HASHES.has(hash));
+            const isValid = VALID_HASHES.has(hash) || matchesPairSumRule(value);
+            showModal(isValid);
         });
 
         closeBtn.addEventListener("click", hideModal);
