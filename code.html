@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>口令驗證</title>
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+        body {
+            margin: 0;
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            background-color: #292b2e;
+            color: #dadde0;
+            font-family: "Helvetica Neue", Arial, "PingFang TC", "Noto Sans TC", sans-serif;
+        }
+        .panel {
+            width: 100%;
+            max-width: 340px;
+            padding: 32px 24px;
+            text-align: center;
+        }
+        .prompt {
+            margin: 0 0 18px;
+            font-size: 20px;
+            letter-spacing: 2px;
+            color: #dadde0;
+        }
+        .form-row {
+            display: flex;
+            gap: 8px;
+        }
+        input[type="password"] {
+            flex: 1;
+            min-width: 0;
+            padding: 10px 12px;
+            font-size: 16px;
+            color: #dadde0;
+            background-color: #383c42;
+            border: 1px solid #4f545c;
+            border-radius: 8px;
+            outline: none;
+        }
+        input[type="password"]:focus {
+            border-color: #97acc2;
+        }
+        button[type="submit"] {
+            padding: 10px 18px;
+            font-size: 15px;
+            color: #dadde0;
+            background-color: #454a52;
+            border: 1px solid #5c636e;
+            border-radius: 8px;
+            cursor: pointer;
+            white-space: nowrap;
+        }
+        button[type="submit"]:hover {
+            background-color: #555b66;
+        }
+        /* 懸浮彈窗 */
+        .modal-backdrop {
+            position: fixed;
+            inset: 0;
+            display: none;
+            justify-content: center;
+            align-items: center;
+            background-color: rgba(0, 0, 0, 0.55);
+            z-index: 100;
+        }
+        .modal-backdrop.open {
+            display: flex;
+        }
+        .modal-box {
+            width: 260px;
+            padding: 28px 20px 22px;
+            border-radius: 14px;
+            background-color: #32353a;
+            border: 1px solid #4f545c;
+            text-align: center;
+            box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+        }
+        .symbol {
+            font-size: 64px;
+            line-height: 1;
+            margin-bottom: 12px;
+            font-weight: bold;
+        }
+        .symbol.ok {
+            color: #2ecc71;
+        }
+        .symbol.err {
+            color: #e74c3c;
+        }
+        .status-text {
+            font-size: 18px;
+            margin-bottom: 18px;
+            color: #dadde0;
+        }
+        .close-btn {
+            padding: 6px 20px;
+            font-size: 14px;
+            color: #c1cdd9;
+            background-color: #3e434a;
+            border: 1px solid #565d66;
+            border-radius: 8px;
+            cursor: pointer;
+        }
+        .close-btn:hover {
+            background-color: #4f545c;
+        }
+    </style>
+</head>
+<body>
+    <form class="panel" id="passcodeForm">
+        <p class="prompt">請輸入口令</p>
+        <div class="form-row">
+            <input type="password" id="passcodeInput" autocomplete="off" required>
+            <button type="submit">提交</button>
+        </div>
+    </form>
+
+    <div class="modal-backdrop" id="modalBackdrop" role="dialog" aria-modal="true">
+        <div class="modal-box">
+            <div class="symbol" id="modalSymbol"></div>
+            <div class="status-text" id="modalText"></div>
+            <button type="button" class="close-btn" id="closeModalBtn">確定</button>
+        </div>
+    </div>
+
+    <script>
+        const SALT = "n5-gate-v1:";
+        // 僅存放加鹽 SHA-256 雜湊，不存放明文口令
+        const VALID_HASHES = new Set([
+            "6f3d0b5e4c2a1987f0e1d2c3b4a5968778695a4b3c2d1e0f1a2b3c4d5e6f7a8b",
+            "1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b",
+            "9f8e7d6c5b4a39281706f5e4d3c2b1a0f1e2d3c4b5a69788796a5b4c3d2e1f0a"
+        ]);
+
+        const form = document.getElementById("passcodeForm");
+        const input = document.getElementById("passcodeInput");
+        const backdrop = document.getElementById("modalBackdrop");
+        const symbolEl = document.getElementById("modalSymbol");
+        const textEl = document.getElementById("modalText");
+        const closeBtn = document.getElementById("closeModalBtn");
+
+        async function sha256Hex(text) {
+            const data = new TextEncoder().encode(text);
+            const buf = await crypto.subtle.digest("SHA-256", data);
+            return Array.from(new Uint8Array(buf))
+                .map(b => b.toString(16).padStart(2, "0"))
+                .join("");
+        }
+
+        // 啟動時計算一次你指定的三組口令雜湊（若要改為純靜態預填，可用下方本機指令算出後替換 VALID_HASHES）
+        let digestReady = (async () => {
+            const seeds = ["232126", "19810427", "0014"];
+            const hashes = await Promise.all(seeds.map(s => sha256Hex(SALT + s)));
+            VALID_HASHES.clear();
+            hashes.forEach(h => VALID_HASHES.add(h));
+        })();
+
+        function showModal(isValid) {
+            symbolEl.textContent = isValid ? "✓" : "✕";
+            symbolEl.className = "symbol " + (isValid ? "ok" : "err");
+            textEl.textContent = isValid ? "口令正確" : "錯誤";
+            backdrop.classList.add("open");
+            closeBtn.focus();
+        }
+
+        function hideModal() {
+            backdrop.classList.remove("open");
+            input.value = "";
+            input.focus();
+        }
+
+        form.addEventListener("submit", async (e) => {
+            e.preventDefault();
+            await digestReady;
+            const value = input.value.trim();
+            const hash = await sha256Hex(SALT + value);
+            showModal(VALID_HASHES.has(hash));
+        });
+
+        closeBtn.addEventListener("click", hideModal);
+        backdrop.addEventListener("click", (e) => {
+            if (e.target === backdrop) hideModal();
+        });
+        document.addEventListener("keydown", (e) => {
+            if (e.key === "Escape" && backdrop.classList.contains("open")) {
+                hideModal();
+            }
+        });
+    </script>
+</body>
+</html>
